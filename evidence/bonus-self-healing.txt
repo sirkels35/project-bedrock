@@ -1,0 +1,86 @@
+BON-03 Self-healing test - Project Bedrock (cluster project-bedrock-cluster, us-east-1)
+Store: http://k8s-onlinebo-boutique-acadca723c-487443658.us-east-1.elb.amazonaws.com   Times are UTC.
+
+================ BEFORE (2026-12-17 17:55:45 UTC) ================
+--- kubectl get nodes -o wide
+NAME                          STATUS   ROLES    AGE   VERSION               INTERNAL-IP   EXTERNAL-IP   OS-IMAGE                        KERNEL-VERSION                            CONTAINER-RUNTIME
+ip-10-0-124-60.ec2.internal   Ready    <none>   16h   v1.37.3-eks-ea69a9e   10.0.124.60   <none>        Amazon Linux 2023.12.20261209   6.18.65-133.194.amzn2023.x86_64 (amd64)   containerd://2.3.7+unknown
+ip-10-0-68-167.ec2.internal   Ready    <none>   16h   v1.37.3-eks-ea69a9e   10.0.68.167   <none>        Amazon Linux 2023.12.20261209   6.18.65-133.194.amzn2023.x86_64 (amd64)   containerd://2.3.7+unknown
+ip-10-0-80-173.ec2.internal   Ready    <none>   16h   v1.37.3-eks-ea69a9e   10.0.80.173   <none>        Amazon Linux 2023.12.20261209   6.18.65-133.194.amzn2023.x86_64 (amd64)   containerd://2.3.7+unknown
+--- kubectl get pods -n online-boutique -o wide
+NAME                                    READY   STATUS    RESTARTS      AGE   IP             NODE                          NOMINATED NODE   READINESS GATES
+adservice-7cf585b47c-nz4nz              1/1     Running   0             60m   10.0.87.138    ip-10-0-80-173.ec2.internal   <none>           <none>
+cartservice-756f7785b4-xk9m8            1/1     Running   0             60m   10.0.81.229    ip-10-0-68-167.ec2.internal   <none>           <none>
+checkoutservice-7fbd456759-jjshn        1/1     Running   0             60m   10.0.90.188    ip-10-0-68-167.ec2.internal   <none>           <none>
+currencyservice-77fd46b66d-g2tfs        1/1     Running   0             60m   10.0.90.168    ip-10-0-80-173.ec2.internal   <none>           <none>
+emailservice-66c8d5c46f-mcv7m           1/1     Running   1 (59m ago)   60m   10.0.103.20    ip-10-0-124-60.ec2.internal   <none>           <none>
+frontend-549dfd644-ncklr                1/1     Running   0             60m   10.0.88.11     ip-10-0-68-167.ec2.internal   <none>           <none>
+loadgenerator-cfdf4bffd-sxxtq           1/1     Running   0             60m   10.0.91.100    ip-10-0-80-173.ec2.internal   <none>           <none>
+paymentservice-5f6fd8f8fb-4pdgb         1/1     Running   0             60m   10.0.115.244   ip-10-0-124-60.ec2.internal   <none>           <none>
+productcatalogservice-5ffbf9549-h5j7x   1/1     Running   0             60m   10.0.82.43     ip-10-0-68-167.ec2.internal   <none>           <none>
+recommendationservice-c5b59d57c-stnm6   1/1     Running   0             60m   10.0.123.170   ip-10-0-124-60.ec2.internal   <none>           <none>
+shippingservice-74bc7b6945-w6c69        1/1     Running   0             60m   10.0.79.57     ip-10-0-68-167.ec2.internal   <none>           <none>
+--- GET /_healthz -> 200
+
+================ TEST 1: delete the frontend pod ================
+[17:56:07] kubectl delete pod frontend-549dfd644-ncklr -n online-boutique
+pod "frontend-549dfd644-ncklr" deleted from online-boutique namespace
+[17:56:40] replacement pod frontend-549dfd644-vx9cg Ready and /_healthz = 200
+RESULT test 1: frontend recovered in 33 s (health checks that were not 200 during recovery: 1)
+NAME                       READY   STATUS    RESTARTS   AGE   IP            NODE                          NOMINATED NODE   READINESS GATES
+frontend-549dfd644-vx9cg   1/1     Running   0          33s   10.0.99.177   ip-10-0-124-60.ec2.internal   <none>           <none>
+
+================ TEST 2: terminate one worker node (EC2 instance) ================
+frontend is on ip-10-0-124-60.ec2.internal; victim node = ip-10-0-68-167.ec2.internal (i-064a7d9ebe6696d08)
+--- pods on the victim node:
+   kube-system/aws-load-balancer-controller-866cf7dbbb-rhlz6
+   kube-system/aws-node-r7rrr
+   kube-system/coredns-8774575db-bhkjk
+   kube-system/eks-pod-identity-agent-6k9ld
+   kube-system/kube-proxy-84gbz
+   monitoring/kps-prometheus-node-exporter-kjm2t
+   monitoring/prometheus-kps-kube-prometheus-stack-prometheus-0
+   online-boutique/cartservice-756f7785b4-xk9m8
+   online-boutique/checkoutservice-7fbd456759-jjshn
+   online-boutique/productcatalogservice-5ffbf9549-h5j7x
+   online-boutique/shippingservice-74bc7b6945-w6c69
+[17:57:07] aws ec2 terminate-instances --instance-ids i-064a7d9ebe6696d08
+i-064a7d9ebe6696d08	shutting-down
+[17:58:03] node ip-10-0-68-167.ec2.internal removed from the cluster (+57 s)
+[17:58:25] replacement node joined: 3 nodes Ready (+79 s)
+[17:58:53] all 11 deployments ready, all pods Running, /_healthz = 200
+RESULT test 2: node replaced in 79 s; full recovery in 107 s; store health checks not 200: 0 of 6
+
+================ AFTER (2026-12-17 17:58:53 UTC) ================
+--- kubectl get nodes -o wide
+NAME                          STATUS   ROLES    AGE   VERSION               INTERNAL-IP   EXTERNAL-IP   OS-IMAGE                        KERNEL-VERSION                            CONTAINER-RUNTIME
+ip-10-0-124-60.ec2.internal   Ready    <none>   16h   v1.37.3-eks-ea69a9e   10.0.124.60   <none>        Amazon Linux 2023.12.20261209   6.18.65-133.194.amzn2023.x86_64 (amd64)   containerd://2.3.7+unknown
+ip-10-0-71-146.ec2.internal   Ready    <none>   61s   v1.37.3-eks-ea69a9e   10.0.71.146   <none>        Amazon Linux 2023.12.20261209   6.18.65-133.194.amzn2023.x86_64 (amd64)   containerd://2.3.7+unknown
+ip-10-0-80-173.ec2.internal   Ready    <none>   16h   v1.37.3-eks-ea69a9e   10.0.80.173   <none>        Amazon Linux 2023.12.20261209   6.18.65-133.194.amzn2023.x86_64 (amd64)   containerd://2.3.7+unknown
+--- kubectl get pods -n online-boutique -o wide
+NAME                                    READY   STATUS    RESTARTS      AGE     IP             NODE                          NOMINATED NODE   READINESS GATES
+adservice-7cf585b47c-nz4nz              1/1     Running   0             63m     10.0.87.138    ip-10-0-80-173.ec2.internal   <none>           <none>
+cartservice-756f7785b4-5svk4            1/1     Running   0             110s    10.0.76.142    ip-10-0-80-173.ec2.internal   <none>           <none>
+checkoutservice-7fbd456759-5p7b5        1/1     Running   0             110s    10.0.126.107   ip-10-0-124-60.ec2.internal   <none>           <none>
+currencyservice-77fd46b66d-g2tfs        1/1     Running   0             63m     10.0.90.168    ip-10-0-80-173.ec2.internal   <none>           <none>
+emailservice-66c8d5c46f-mcv7m           1/1     Running   1 (62m ago)   63m     10.0.103.20    ip-10-0-124-60.ec2.internal   <none>           <none>
+frontend-549dfd644-vx9cg                1/1     Running   0             2m51s   10.0.99.177    ip-10-0-124-60.ec2.internal   <none>           <none>
+loadgenerator-cfdf4bffd-sxxtq           1/1     Running   0             63m     10.0.91.100    ip-10-0-80-173.ec2.internal   <none>           <none>
+paymentservice-5f6fd8f8fb-4pdgb         1/1     Running   0             63m     10.0.115.244   ip-10-0-124-60.ec2.internal   <none>           <none>
+productcatalogservice-5ffbf9549-qxvdq   1/1     Running   0             111s    10.0.115.3     ip-10-0-124-60.ec2.internal   <none>           <none>
+recommendationservice-c5b59d57c-stnm6   1/1     Running   0             63m     10.0.123.170   ip-10-0-124-60.ec2.internal   <none>           <none>
+shippingservice-74bc7b6945-9gpdd        1/1     Running   0             111s    10.0.89.218    ip-10-0-80-173.ec2.internal   <none>           <none>
+--- kubectl get pods -n monitoring
+NAME                                                    READY   STATUS    RESTARTS   AGE
+alertmanager-kps-kube-prometheus-stack-alertmanager-0   2/2     Running   0          52m
+kps-grafana-5d7bb995bb-449jd                            3/3     Running   0          52m
+kps-kube-prometheus-stack-operator-597c48dc56-6c2bw     1/1     Running   0          52m
+kps-kube-state-metrics-5cd88566fb-whqr2                 1/1     Running   0          52m
+kps-prometheus-node-exporter-fwhhd                      1/1     Running   0          71s
+kps-prometheus-node-exporter-s7pjz                      1/1     Running   0          52m
+kps-prometheus-node-exporter-vzdvd                      1/1     Running   0          52m
+prometheus-kps-kube-prometheus-stack-prometheus-0       2/2     Running   0          115s
+--- aws eks describe-nodegroup (desired/min/max, status)
+ACTIVE	3	2	3
+--- GET /_healthz -> 200
+DONE

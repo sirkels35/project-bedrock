@@ -250,3 +250,20 @@ Run steps 1–3 at the end of every work session. Run step 4 only after the grad
 
 To bring the stack back: `terraform apply`, reinstall the Load Balancer Controller (Deploy step 3), run the
 `deploy` workflow (Actions → deploy → Run workflow), and reinstall `kps` (Deploy step 5).
+
+## Bonus
+
+### BON-03 Self-healing
+
+Tested on 17 December 2026 against the live stack. Full before/after pod and node lists, commands and timestamps
+are in [`evidence/bonus-self-healing.txt`](evidence/bonus-self-healing.txt).
+
+| Test | What was done | Recovery |
+|---|---|---|
+| 1. Pod failure | `kubectl delete pod frontend-549dfd644-ncklr -n online-boutique` | The `frontend` Deployment's ReplicaSet created `frontend-549dfd644-vx9cg`; it was Ready and `/_healthz` returned 200 again after **33 s**. One health check failed during that window, because the shop has a single frontend replica. |
+| 2. Node failure | `aws ec2 terminate-instances` on worker `ip-10-0-68-167.ec2.internal` (`i-064a7d9ebe6696d08`, us-east-1a), chosen as a node **not** running the frontend | The node left the cluster after **57 s**. The `bedrock-nodes` managed node group (desired 3) launched a replacement `ip-10-0-71-146.ec2.internal`, Ready after **79 s**. The evicted pods (cartservice, checkoutservice, productcatalogservice, shippingservice and Prometheus) were rescheduled on the surviving nodes, and all 11 deployments were fully ready after **107 s**. Every store health check during the node failure returned 200. |
+
+After the test: 3/3 nodes Ready, 11/11 Boutique pods Running, all `monitoring` pods Running, node group `ACTIVE` (3 / min 2 / max 3),
+the Load Balancer Controller at 2/2, and a full checkout through the ALB returned "Your order is complete!".
+No manual action was needed: Kubernetes ReplicaSets replace lost pods, and the EKS managed node group (an Auto Scaling group)
+replaces lost instances.

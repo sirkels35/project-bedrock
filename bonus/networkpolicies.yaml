@@ -1,0 +1,185 @@
+# BON-02: NetworkPolicies for Online Boutique in namespace online-boutique.
+# Requires the VPC CNI network policy agent (enableNetworkPolicy = "true" on the vpc-cni add-on, terraform/eks.tf).
+#
+# Model: deny all ingress to every pod by default, then allow only the service-to-service calls the app makes
+# (taken from the *_SERVICE_ADDR settings in helm-chart/templates). Egress stays open (DNS, ElastiCache, AWS APIs).
+#
+#   ALB (public subnets) ─┐
+#   loadgenerator ────────┴─► frontend:8080
+#   frontend ─► adservice:9555, cartservice:7070, checkoutservice:5050, currencyservice:7000,
+#               productcatalogservice:3550, recommendationservice:8080, shippingservice:50051
+#   checkoutservice ─► cartservice:7070, currencyservice:7000, emailservice:8080, paymentservice:50051,
+#                      productcatalogservice:3550, shippingservice:50051
+#   recommendationservice ─► productcatalogservice:3550
+#   (cartservice ─► ElastiCache Redis :6379 is egress, outside the cluster)
+#
+# Apply:  kubectl apply -f bonus/networkpolicies.yaml
+# Remove: kubectl delete -f bonus/networkpolicies.yaml
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: online-boutique
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend
+  namespace: online-boutique
+spec:
+  podSelector:
+    matchLabels: { app: frontend }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: loadgenerator }
+        # ALB nodes live in the two public subnets (no pods run there; nodes and pods use the private subnets)
+        - ipBlock: { cidr: 10.0.0.0/20 }
+        - ipBlock: { cidr: 10.0.16.0/20 }
+      ports:
+        - { port: 8080, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-adservice
+  namespace: online-boutique
+spec:
+  podSelector:
+    matchLabels: { app: adservice }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: frontend } }
+      ports:
+        - { port: 9555, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-cartservice
+  namespace: online-boutique
+spec:
+  podSelector:
+    matchLabels: { app: cartservice }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: frontend } }
+        - podSelector: { matchLabels: { app: checkoutservice } }
+      ports:
+        - { port: 7070, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-checkoutservice
+  namespace: online-boutique
+spec:
+  podSelector:
+    matchLabels: { app: checkoutservice }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: frontend } }
+      ports:
+        - { port: 5050, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-currencyservice
+  namespace: online-boutique
+spec:
+  podSelector:
+    matchLabels: { app: currencyservice }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: frontend } }
+        - podSelector: { matchLabels: { app: checkoutservice } }
+      ports:
+        - { port: 7000, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-emailservice
+  namespace: online-boutique
+spec:
+  podSelector:
+    matchLabels: { app: emailservice }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: checkoutservice } }
+      ports:
+        - { port: 8080, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-paymentservice
+  namespace: online-boutique
+spec:
+  podSelector:
+    matchLabels: { app: paymentservice }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: checkoutservice } }
+      ports:
+        - { port: 50051, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-productcatalogservice
+  namespace: online-boutique
+spec:
+  podSelector:
+    matchLabels: { app: productcatalogservice }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: frontend } }
+        - podSelector: { matchLabels: { app: checkoutservice } }
+        - podSelector: { matchLabels: { app: recommendationservice } }
+      ports:
+        - { port: 3550, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-recommendationservice
+  namespace: online-boutique
+spec:
+  podSelector:
+    matchLabels: { app: recommendationservice }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: frontend } }
+      ports:
+        - { port: 8080, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-shippingservice
+  namespace: online-boutique
+spec:
+  podSelector:
+    matchLabels: { app: shippingservice }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: frontend } }
+        - podSelector: { matchLabels: { app: checkoutservice } }
+      ports:
+        - { port: 50051, protocol: TCP }

@@ -249,7 +249,8 @@ Run steps 1–3 at the end of every work session. Run step 4 only after the grad
    ```
 
 To bring the stack back: `terraform apply`, reinstall the Load Balancer Controller (Deploy step 3), run the
-`deploy` workflow (Actions → deploy → Run workflow), and reinstall `kps` (Deploy step 5).
+`deploy` workflow (Actions → deploy → Run workflow), reinstall `kps` (Deploy step 5), and re-apply
+`bonus/networkpolicies.yaml`.
 
 ## Bonus
 
@@ -267,3 +268,49 @@ After the test: 3/3 nodes Ready, 11/11 Boutique pods Running, all `monitoring` p
 the Load Balancer Controller at 2/2, and a full checkout through the ALB returned "Your order is complete!".
 No manual action was needed: Kubernetes ReplicaSets replace lost pods, and the EKS managed node group (an Auto Scaling group)
 replaces lost instances.
+
+### BON-02 NetworkPolicies
+
+**1. Enable enforcement.** In [`terraform/eks.tf`](terraform/eks.tf) the `vpc-cni` add-on has
+`configuration_values = jsonencode({ enableNetworkPolicy = "true" })`. This change went through the pipeline
+(PR #2 → `### Terraform plan` comment → merge → `apply` approved in `production`). Every `aws-node` pod now runs the
+`aws-eks-nodeagent` container, which enforces NetworkPolicies with eBPF.
+
+**2. Policies.** [`bonus/networkpolicies.yaml`](bonus/networkpolicies.yaml) puts a `default-deny-ingress` policy on every pod
+in `online-boutique`, then one allow policy per service that admits only the callers and port the app uses
+(from the `*_SERVICE_ADDR` settings in the chart):
+
+| Service (port) | Allowed callers |
+|---|---|
+| frontend (8080) | ALB (public subnets `10.0.0.0/20`, `10.0.16.0/20`), loadgenerator |
+| adservice (9555) | frontend |
+| cartservice (7070) | frontend, checkoutservice |
+| checkoutservice (5050) | frontend |
+| currencyservice (7000) | frontend, checkoutservice |
+| emailservice (8080) | checkoutservice |
+| paymentservice (50051) | checkoutservice |
+| productcatalogservice (3550) | frontend, checkoutservice, recommendationservice |
+| recommendationservice (8080) | frontend |
+| shippingservice (50051) | frontend, checkoutservice |
+| loadgenerator | nobody (default deny) |
+
+Egress is left open, because pods need DNS, ElastiCache (`cartservice` → Redis :6379) and AWS endpoints.
+
+```bash
+kubectl apply -f bonus/networkpolicies.yaml     # apply (re-apply after rebuilding the stack)
+kubectl delete -f bonus/networkpolicies.yaml    # remove
+```
+
+**3. Proof** (full log: [`evidence/bonus-networkpolicies.txt`](evidence/bonus-networkpolicies.txt)):
+
+| Call | Before | After |
+|---|---|---|
+| test pod `np-test` → productcatalogservice:3550 | OPEN | **BLOCKED (timeout)** |
+| test pod `np-test` → paymentservice:50051 | OPEN | **BLOCKED (timeout)** |
+| loadgenerator → cartservice:7070 | OPEN | **BLOCKED (timeout)** |
+| loadgenerator → frontend:80 | OPEN | OPEN (allowed) |
+| ALB → `/_healthz` | 200 | 200 |
+| **APP-05 end to end** through the ALB | 9 products, item in cart, order complete | **9 products, item in cart, "Your order is complete!"** |
+
+After 90 s with the policies in place, all 11 pods are still `1/1 Running` with no new restarts,
+so kubelet liveness and readiness probes are not affected.

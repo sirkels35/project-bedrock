@@ -1,0 +1,64 @@
+BON-02 NetworkPolicies - online-boutique (2026-12-17 18:23:07 UTC)
+vpc-cni add-on configurationValues: {"enableNetworkPolicy":"true"}
+aws-node containers: aws-node aws-eks-nodeagent 
+
+================ BEFORE policies ================
+NetworkPolicies in online-boutique: 0
+test pod np-test (app=np-test)  -> productcatalogservice:3550 : OPEN
+test pod np-test (app=np-test)  -> paymentservice:50051       : OPEN
+loadgenerator                   -> cartservice:7070           : OPEN
+loadgenerator                   -> frontend:80                : OPEN
+
+================ APPLY ================
+$ kubectl apply -f bonus/networkpolicies.yaml
+networkpolicy.networking.k8s.io/default-deny-ingress created
+networkpolicy.networking.k8s.io/allow-frontend created
+networkpolicy.networking.k8s.io/allow-adservice created
+networkpolicy.networking.k8s.io/allow-cartservice created
+networkpolicy.networking.k8s.io/allow-checkoutservice created
+networkpolicy.networking.k8s.io/allow-currencyservice created
+networkpolicy.networking.k8s.io/allow-emailservice created
+networkpolicy.networking.k8s.io/allow-paymentservice created
+networkpolicy.networking.k8s.io/allow-productcatalogservice created
+networkpolicy.networking.k8s.io/allow-recommendationservice created
+networkpolicy.networking.k8s.io/allow-shippingservice created
+NAME                          POD-SELECTOR                AGE
+allow-adservice               app=adservice               31s
+allow-cartservice             app=cartservice             31s
+allow-checkoutservice         app=checkoutservice         30s
+allow-currencyservice         app=currencyservice         28s
+allow-emailservice            app=emailservice            28s
+allow-frontend                app=frontend                32s
+allow-paymentservice          app=paymentservice          27s
+allow-productcatalogservice   app=productcatalogservice   27s
+allow-recommendationservice   app=recommendationservice   26s
+allow-shippingservice         app=shippingservice         25s
+default-deny-ingress          <none>                      33s
+
+================ AFTER policies: calls that must be blocked ================
+test pod np-test (app=np-test)  -> productcatalogservice:3550 : BLOCKED (timeout)
+test pod np-test (app=np-test)  -> paymentservice:50051       : BLOCKED (timeout)
+loadgenerator                   -> cartservice:7070           : BLOCKED (TimeoutError)
+
+================ AFTER policies: calls that must still work ================
+loadgenerator                   -> frontend:80                : OPEN
+ALB -> frontend  GET /_healthz  : 200
+End-to-end through the ALB (APP-05): home page products=9 | cart shows item=yes | checkout='Your order is complete!'
+
+waiting 90 s so liveness/readiness probes run several times under the policies...
+================ AFTER 90 s ================
+NAME                                    READY   STATUS    RESTARTS      AGE
+adservice-7cf585b47c-nz4nz              1/1     Running   0             90m
+cartservice-756f7785b4-5svk4            1/1     Running   0             29m
+checkoutservice-7fbd456759-5p7b5        1/1     Running   0             29m
+currencyservice-77fd46b66d-g2tfs        1/1     Running   0             90m
+emailservice-66c8d5c46f-mcv7m           1/1     Running   1 (90m ago)   90m
+frontend-549dfd644-vx9cg                1/1     Running   0             30m
+loadgenerator-cfdf4bffd-sxxtq           1/1     Running   0             90m
+paymentservice-5f6fd8f8fb-4pdgb         1/1     Running   0             90m
+productcatalogservice-5ffbf9549-qxvdq   1/1     Running   0             29m
+recommendationservice-c5b59d57c-stnm6   1/1     Running   0             90m
+shippingservice-74bc7b6945-9gpdd        1/1     Running   0             29m
+not-ready pods: 0 | /_healthz: 200 | End-to-end: home page products=9 | cart shows item=yes | checkout='Your order is complete!'
+CHECK: shop healthy=yes, blocked calls enforced=yes
+RESULT: policies enforced, blocked calls fail, the shop still works end to end.

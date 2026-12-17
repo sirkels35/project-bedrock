@@ -1,0 +1,123 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "helm/**"
+      - "k8s/**"
+  workflow_dispatch:
+
+permissions:
+  id-token: write # OIDC token for aws-actions/configure-aws-credentials
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  AWS_ROLE_ARN: arn:aws:iam::800754315681:role/bedrock-github-actions
+  CLUSTER_NAME: project-bedrock-cluster
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { service: adservice, context: src/adservice }
+          - { service: cartservice, context: src/cartservice/src }
+          - { service: checkoutservice, context: src/checkoutservice }
+          - { service: currencyservice, context: src/currencyservice }
+          - { service: emailservice, context: src/emailservice }
+          - { service: frontend, context: src/frontend }
+          - { service: loadgenerator, context: src/loadgenerator }
+          - { service: paymentservice, context: src/paymentservice }
+          - { service: productcatalogservice, context: src/productcatalogservice }
+          - { service: recommendationservice, context: src/recommendationservice }
+          - { service: shippingservice, context: src/shippingservice }
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build and push ${{ matrix.service }} (linux/amd64)
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ steps.ecr.outputs.registry }}/project-bedrock/${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  deploy:
+    name: helm deploy
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: azure/setup-helm@v5
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --name "$CLUSTER_NAME" --region "$AWS_REGION"
+
+      - name: Helm upgrade --install onlineboutique
+        env:
+          TAG: ${{ github.sha }}
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          PREFIX="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/project-bedrock"
+          REDIS=$(aws secretsmanager get-secret-value --secret-id project-bedrock/cart-redis \
+            --query SecretString --output text)
+          echo "::add-mask::$REDIS"
+          helm upgrade --install onlineboutique ./helm-chart \
+            -n online-boutique --create-namespace \
+            -f helm/values-eks.yaml \
+            --set images.repository="$PREFIX" \
+            --set images.tag="$TAG" \
+            --set cartDatabase.connectionString="$REDIS" \
+            --wait --timeout 10m
+
+      - name: Apply ingress
+        run: kubectl apply -f k8s/ingress.yaml
+
+      - name: Health check (fail unless /_healthz returns 200)
+        run: |
+          for i in $(seq 1 40); do
+            ALB=$(kubectl get ingress boutique-ingress -n online-boutique \
+              -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+            if [ -n "$ALB" ]; then
+              CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://$ALB/_healthz" || true)
+              echo "attempt $i: http://$ALB/_healthz -> $CODE"
+              [ "$CODE" = "200" ] && exit 0
+            else
+              echo "attempt $i: ingress has no address yet"
+            fi
+            sleep 15
+          done
+          echo "Store health check failed"
+          exit 1

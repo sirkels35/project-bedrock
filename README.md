@@ -11,6 +11,7 @@ traffic through an **Application Load Balancer**, delivery by **GitHub Actions (
 | Student ID | `altsoebar0260145` |
 | Store URL | http://k8s-onlinebo-boutique-acadca723c-487443658.us-east-1.elb.amazonaws.com |
 | Region | `us-east-1` |
+| Last updated | 17 December 2026 |
 | EKS cluster | `project-bedrock-cluster` (1.37, STANDARD support, `API` auth mode) |
 
 ## Architecture

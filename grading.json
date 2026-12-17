@@ -1,0 +1,42 @@
+{
+  "cluster_endpoint": {
+    "sensitive": false,
+    "type": "string",
+    "value": "https://B614C9A57145A67B03E265E6AEB181B8.gr7.us-east-1.eks.amazonaws.com"
+  },
+  "cluster_name": {
+    "sensitive": false,
+    "type": "string",
+    "value": "project-bedrock-cluster"
+  },
+  "ecr_repository_prefix": {
+    "sensitive": false,
+    "type": "string",
+    "value": "800754315681.dkr.ecr.us-east-1.amazonaws.com/project-bedrock"
+  },
+  "github_actions_role_arn": {
+    "sensitive": false,
+    "type": "string",
+    "value": "arn:aws:iam::800754315681:role/bedrock-github-actions"
+  },
+  "redis_endpoint": {
+    "sensitive": false,
+    "type": "string",
+    "value": "bedrock-cart-redis.rhuxbd.0001.use1.cache.amazonaws.com"
+  },
+  "redis_secret_name": {
+    "sensitive": false,
+    "type": "string",
+    "value": "project-bedrock/cart-redis"
+  },
+  "region": {
+    "sensitive": false,
+    "type": "string",
+    "value": "us-east-1"
+  },
+  "vpc_id": {
+    "sensitive": false,
+    "type": "string",
+    "value": "vpc-003a4ee7eca38bc9b"
+  }
+}

@@ -1,0 +1,11 @@
+# Keep Linux line endings in the repo and working tree so scripts
+# (gradlew, *.sh) and Dockerfiles work inside Linux containers and CI.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.jar binary

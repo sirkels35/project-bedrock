@@ -1,0 +1,35 @@
+# kube-prometheus-stack values for Project Bedrock
+# Install: helm upgrade --install kps oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
+#            -n monitoring --create-namespace -f monitoring/kps-values.yaml
+
+grafana:
+  # Grafana runs ~35s of database migrations on first start; the default
+  # liveness probe (60s) can kill it before they finish, so wait 120s.
+  livenessProbe:
+    httpGet:
+      path: /api/health
+      port: grafana
+    initialDelaySeconds: 120
+    timeoutSeconds: 30
+    failureThreshold: 10
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi

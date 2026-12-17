@@ -12,7 +12,7 @@ variable "github_repo" {
 }
 
 variable "budget_email" {
-  description = "Email address that receives the bedrock-budget alert"
+  description = "Email address that receives the bedrock-budget 80% actual-spend alert"
   type        = string
   default     = "sirkels35@gmail.com"
 }

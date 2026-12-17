@@ -1,0 +1,11 @@
+# Online Boutique on EKS. The Redis endpoint, account ID and image tag are NOT
+# stored here; the deploy step passes them with --set at install time.
+cartDatabase:
+  type: redis
+  inClusterRedis:
+    create: false # the cart uses ElastiCache instead
+frontend:
+  externalService: false # the ALB replaces the LoadBalancer Service
+  platform: aws
+loadGenerator:
+  create: true
